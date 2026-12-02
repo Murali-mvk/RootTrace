@@ -1,10 +1,10 @@
-import { createElement, lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { createElement, lazy, Suspense, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import {
   Activity, ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, Bell, BookOpen,
   Boxes, Braces, Bug, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   CircleHelp, Clock3, Code2, Copy, Download, FileCode2, FileImage, FileText,
   Eye, EyeOff, Filter, FolderKanban, GitBranch, Layers3, LayoutDashboard, ListChecks, LoaderCircle,
-  LockKeyhole, Mail, Menu, Moon, MoreHorizontal, Plus, Search, Settings, ShieldAlert, Sparkles,
+  LockKeyhole, Mail, Menu, Moon, MoreHorizontal, Paperclip, Plus, Search, Send, Settings, ShieldAlert, Sparkles,
   Sun, TerminalSquare, Trash2, Upload, UserRound, X, Zap,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -19,7 +19,7 @@ const RootCauseExplorer = lazy(() => import('./RootCauseExplorer'))
 type EvidenceKind = 'Screenshot' | 'Code snippet' | 'Terminal output' | 'Error log' | 'Configuration'
 type Severity = 'Critical' | 'High' | 'Medium' | 'Low'
 type Status = 'Active' | 'Analyzing' | 'Resolved'
-type Page = 'Overview' | 'Investigations' | 'Evidence library' | 'Root cause explorer' | 'Solution workspace' | 'Solution history' | 'Reports' | 'Settings'
+type Page = 'Overview' | 'Investigations' | 'New Investigation' | 'Evidence library' | 'Root cause explorer' | 'Solution workspace' | 'Solution history' | 'Reports' | 'Settings'
 
 type Evidence = {
   id: string
@@ -48,7 +48,7 @@ type Investigation = {
 
 type PrototypeAccount = { name: string; email: string; password: string }
 type PrototypeAuthResult = { ok: boolean; message?: string }
-type NavItem = { label: Page | 'New Investigation'; icon: typeof LayoutDashboard }
+type NavItem = { label: Page; icon: typeof LayoutDashboard }
 
 const STORAGE_KEY = 'roottrace-investigations-v1'
 const THEME_KEY = 'roottrace-theme'
@@ -113,7 +113,16 @@ const makeSeed = (): Investigation[] => [
   },
 ]
 
-const categoryColors = ['#7562db', '#64c7a5', '#f0b878', '#ef8d91', '#719edb']
+const categoryColors = ['#7965df', '#65c7a5', '#f0b878', '#e98d98', '#719edb']
+
+function getAttachmentKind(file: File): EvidenceKind | null {
+  if (file.type.startsWith('image/')) return 'Screenshot'
+  const extension = file.name.slice(file.name.lastIndexOf('.')).toLowerCase()
+  if (['.log', '.txt', '.out'].includes(extension)) return 'Error log'
+  if (['.js', '.jsx', '.ts', '.tsx', '.py', '.java', '.go', '.rs', '.sql', '.sh'].includes(extension)) return 'Code snippet'
+  if (['.json', '.yaml', '.yml', '.env', '.toml', '.ini', '.conf', '.config', '.xml', '.csv'].includes(extension) || file.type.startsWith('text/')) return 'Configuration'
+  return null
+}
 
 function isInvestigationArray(value: unknown): value is Investigation[] {
   return Array.isArray(value) && value.every((item) =>
@@ -194,6 +203,7 @@ function App() {
   const [prototypeAccount, setPrototypeAccount] = useState<PrototypeAccount | null>(null)
   const [profile, setProfile] = useState({ name: 'Morgan Lee', email: 'morgan@example.com' })
   const [page, setPage] = useState<Page>('Overview')
+  const [pageBeforeNew, setPageBeforeNew] = useState<Page>('Overview')
   const [activeId, setActiveId] = useState('RT-1042')
   const [theme, setTheme] = useState<'light' | 'dark'>(initialWorkspace.theme)
   const [collapsed, setCollapsed] = useState(false)
@@ -202,7 +212,8 @@ function App() {
   const [search, setSearch] = useState('')
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [statusFilter, setStatusFilter] = useState('All status')
-  const [showInvestigationModal, setShowInvestigationModal] = useState(false)
+  const [draftAttachments, setDraftAttachments] = useState<File[]>([])
+  const [creatingInvestigation, setCreatingInvestigation] = useState(false)
   const [editingEvidence, setEditingEvidence] = useState<Evidence | 'new' | null>(null)
   const [selectedEvidenceKind, setSelectedEvidenceKind] = useState<EvidenceKind>('Code snippet')
   const [selectedEvidenceFile, setSelectedEvidenceFile] = useState<File | null>(null)
@@ -243,6 +254,38 @@ function App() {
     return () => window.clearTimeout(timer)
   }, [toast])
 
+  const openNewInvestigation = () => {
+    setPageBeforeNew(page)
+    setDraftAttachments([])
+    setPage('New Investigation')
+  }
+
+  const closeNewInvestigation = () => {
+    setDraftAttachments([])
+    setPage(pageBeforeNew)
+  }
+
+  const addDraftAttachments = (files: File[]) => {
+    const accepted: File[] = []
+    const rejected: string[] = []
+    for (const file of files) {
+      const kind = getAttachmentKind(file)
+      const sizeLimit = kind === 'Screenshot' ? 10 * 1024 * 1024 : 256 * 1024
+      if (!kind) {
+        rejected.push(`${file.name}: unsupported file type`)
+      } else if (file.size > sizeLimit) {
+        rejected.push(`${file.name}: file is too large`)
+      } else if (!draftAttachments.some((item) => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) {
+        accepted.push(file)
+      }
+    }
+
+    const remainingSlots = Math.max(0, 8 - draftAttachments.length)
+    if (accepted.length > remainingSlots) rejected.push('You can attach up to 8 files.')
+    setDraftAttachments((current) => [...current, ...accepted.slice(0, remainingSlots)])
+    if (rejected.length) setToast(rejected.join('. '))
+  }
+
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -270,7 +313,7 @@ function App() {
 
   const handleBentoAction = (action: Exclude<BentoActionId, 'upload-screenshot'>) => {
     if (action === 'new-investigation') {
-      setShowInvestigationModal(true)
+      openNewInvestigation()
       return
     }
     if (action === 'explore-root-causes') {
@@ -286,7 +329,7 @@ function App() {
         : 'Configuration'
     if (!active) {
       setToast('Create an investigation before attaching evidence.')
-      setShowInvestigationModal(true)
+      openNewInvestigation()
       return
     }
     setSelectedEvidenceKind(kind)
@@ -305,7 +348,7 @@ function App() {
     }
     if (!active) {
       setToast('Create an investigation before attaching evidence.')
-      setShowInvestigationModal(true)
+      openNewInvestigation()
       return
     }
     setSelectedEvidenceKind('Screenshot')
@@ -316,7 +359,7 @@ function App() {
   const handleNavigate = (label: NavItem['label']) => {
     setMobileNavOpen(false)
     if (label === 'New Investigation') {
-      setShowInvestigationModal(true)
+      openNewInvestigation()
       return
     }
     setPage(label)
@@ -327,32 +370,59 @@ function App() {
     setPage('Investigations')
   }
 
-  const handleCreateInvestigation = (event: FormEvent<HTMLFormElement>) => {
+  const handleCreateInvestigation = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (creatingInvestigation) return
     const data = new FormData(event.currentTarget)
-    const title = String(data.get('title') ?? '').trim()
-    if (!title) {
-      setToast('Enter an issue title before creating the investigation.')
+    const description = String(data.get('description') ?? '').trim()
+    if (!description) {
+      setToast('Describe the issue before starting the investigation.')
       return
     }
+    setCreatingInvestigation(true)
+    let evidence: Evidence[]
+    try {
+      evidence = await Promise.all(draftAttachments.map(async (file) => {
+        const kind = getAttachmentKind(file)
+        if (!kind) throw new Error(`Unsupported attachment: ${file.name}`)
+        const dataUrl = kind === 'Screenshot' ? await compressImage(file) : undefined
+        const content = kind === 'Screenshot' ? '' : await file.text()
+        return {
+          id: crypto.randomUUID(),
+          kind,
+          title: file.name,
+          content,
+          dataUrl,
+          fileName: file.name,
+        }
+      }))
+    } catch (error) {
+      console.error('Unable to prepare investigation attachments.', error)
+      setToast('One or more attachments could not be read. Remove them and try again.')
+      return
+    } finally {
+      setCreatingInvestigation(false)
+    }
+    const firstLine = description.split(/\r?\n/).find((line) => line.trim())?.trim() ?? 'New investigation'
+    const title = firstLine.length > 72 ? `${firstLine.slice(0, 69).trimEnd()}...` : firstLine
     const investigation: Investigation = {
       id: `RT-${Date.now().toString().slice(-6)}`,
       title,
-      category: String(data.get('category') ?? 'Application error'),
-      severity: String(data.get('severity') ?? 'Medium') as Severity,
-      language: String(data.get('language') ?? 'TypeScript'),
-      environment: String(data.get('environment') ?? 'Development'),
-      description: String(data.get('description') ?? ''),
-      tags: String(data.get('tags') ?? '').split(',').map((tag) => tag.trim()).filter(Boolean),
+      category: 'Application error',
+      severity: 'Medium',
+      language: 'Not specified',
+      environment: 'Not specified',
+      description,
+      tags: [],
       status: 'Active',
       createdAt: new Date().toISOString(),
       rootCause: 'Not identified yet',
-      evidence: [],
+      evidence,
       verification: [{ label: 'Reproduce the reported issue', done: false }, { label: 'Verify the recommended fix', done: false }],
     }
     setInvestigations((items) => [investigation, ...items])
     setActiveId(investigation.id)
-    setShowInvestigationModal(false)
+    setDraftAttachments([])
     setPage('Investigations')
     setToast('Investigation created and saved to this browser.')
   }
@@ -562,7 +632,7 @@ function App() {
               investigations={investigations}
               categoryData={categoryData}
               onOpen={openInvestigation}
-              onCreate={() => setShowInvestigationModal(true)}
+              onCreate={openNewInvestigation}
               onViewAll={() => setPage('Investigations')}
               onAction={handleBentoAction}
               onScreenshot={handleScreenshotAction}
@@ -571,13 +641,21 @@ function App() {
               onViewActivity={() => setPage('Investigations')}
               onShowCategoryInfo={() => setPage('Reports')}
             />}
+            {page === 'New Investigation' && <NewInvestigationChat
+              attachments={draftAttachments}
+              onAttachFiles={addDraftAttachments}
+              onRemoveAttachment={(file) => setDraftAttachments((items) => items.filter((item) => item !== file))}
+              onCancel={closeNewInvestigation}
+              onSubmit={handleCreateInvestigation}
+              isSubmitting={creatingInvestigation}
+            />}
             {page === 'Investigations' && <InvestigationWorkspace
               active={active}
               investigations={filteredInvestigations}
               search={search}
               statusFilter={statusFilter}
               onStatusFilter={setStatusFilter}
-              onNew={() => setShowInvestigationModal(true)}
+              onNew={openNewInvestigation}
               onOpen={openInvestigation}
               onUpdate={(updates) => active && updateInvestigation(active.id, updates)}
               onDelete={() => setShowConfirmDelete(true)}
@@ -601,20 +679,6 @@ function App() {
       </main>
 
       <AnimatePresence>
-        {showInvestigationModal && <ActionModal title="Start an investigation" subtitle="Capture the issue details. You can add evidence as you go." onClose={() => setShowInvestigationModal(false)}>
-          <form className="modal-form" onSubmit={handleCreateInvestigation}>
-            <label className="field full"><span>Issue title</span><input name="title" placeholder="e.g. Checkout requests timing out" required autoFocus /></label>
-            <div className="form-grid">
-              <label className="field"><span>Category</span><select name="category"><option>Application error</option><option>Performance</option><option>Rendering</option><option>Memory</option><option>Authentication</option><option>Network</option></select></label>
-              <label className="field"><span>Severity</span><select name="severity"><option>Medium</option><option>Low</option><option>High</option><option>Critical</option></select></label>
-              <label className="field"><span>Language / framework</span><input name="language" placeholder="TypeScript" /></label>
-              <label className="field"><span>Environment</span><input name="environment" placeholder="Development" /></label>
-            </div>
-            <label className="field full"><span>Description</span><textarea name="description" rows={3} placeholder="What happened, and what did you expect?" /></label>
-            <label className="field full"><span>Tags <small>comma separated</small></span><input name="tags" placeholder="api, production, regression" /></label>
-            <div className="modal-actions"><button type="button" className="button button-quiet" onClick={() => setShowInvestigationModal(false)}>Cancel</button><button type="submit" className="button button-primary"><Plus size={16} /> Create investigation</button></div>
-          </form>
-        </ActionModal>}
         {editingEvidence !== null && active && <EvidenceModal evidence={editingEvidence === 'new' ? null : editingEvidence} kind={selectedEvidenceKind} initialFile={selectedEvidenceFile} onClose={() => { setEditingEvidence(null); setSelectedEvidenceFile(null) }} onSubmit={handleEvidenceSave} />}
         {showConfirmDelete && <ActionModal title="Delete investigation?" subtitle="This action removes the investigation and its evidence from this browser." onClose={() => setShowConfirmDelete(false)}>
           <div className="confirm-actions"><button className="button button-quiet" onClick={() => setShowConfirmDelete(false)}>Keep investigation</button><button className="button button-danger" onClick={removeInvestigation}><Trash2 size={16} /> Delete permanently</button></div>
@@ -902,6 +966,61 @@ function ActivityTimeline({ investigations, userName, onViewActivity }: { invest
   </section>
 }
 
+function NewInvestigationChat({ attachments, onAttachFiles, onRemoveAttachment, onCancel, onSubmit, isSubmitting }: {
+  attachments: File[]
+  onAttachFiles: (files: File[]) => void
+  onRemoveAttachment: (file: File) => void
+  onCancel: () => void
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void
+  isSubmitting: boolean
+}) {
+  return <motion.div className="new-chat-page page-enter" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+    <div className="new-chat-toolbar">
+      <span className="new-chat-label"><Sparkles size={14} /> NEW INVESTIGATION</span>
+      <button className="button button-quiet button-small" onClick={onCancel}><ChevronLeft size={15} /> Back</button>
+    </div>
+    <section className="chat-conversation" aria-label="New investigation chat">
+      <div className="chat-welcome">
+        <span className="chat-welcome-mark"><GitBranch size={21} /></span>
+        <h1>What are you debugging?</h1>
+        <p>Describe what’s happening and add any logs, code, or screenshots that could help.</p>
+      </div>
+      <form className="chat-composer-form" onSubmit={onSubmit}>
+        <div className="chat-composer">
+          {attachments.length > 0 && <div className="attachment-chips" aria-label="Attached evidence">
+            {attachments.map((file) => <span className="attachment-chip" key={`${file.name}-${file.lastModified}`}>
+              {getAttachmentKind(file) === 'Screenshot' ? <FileImage size={15} /> : <FileText size={15} />}
+              <span title={file.name}>{file.name}</span>
+              <button type="button" aria-label={`Remove ${file.name}`} onClick={() => onRemoveAttachment(file)}><X size={13} /></button>
+            </span>)}
+          </div>}
+          <label className="visually-hidden" htmlFor="investigation-description">Describe the technical problem</label>
+          <textarea id="investigation-description" name="description" rows={3} placeholder="Message RootTrace about the issue..." required autoFocus onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) {
+              event.preventDefault()
+              event.currentTarget.form?.requestSubmit()
+            }
+          }} />
+          <div className="chat-composer-toolbar">
+            <label className="composer-attach chat-attach" title="Attach images, logs, code, or configuration files">
+              <Paperclip size={17} /><span>Attach files</span>
+              <input type="file" multiple accept="image/*,.txt,.log,.out,.js,.jsx,.ts,.tsx,.py,.java,.go,.rs,.sql,.sh,.json,.yaml,.yml,.env,.toml,.ini,.conf,.config,.xml,.csv" onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                onAttachFiles(Array.from(event.currentTarget.files ?? []))
+                event.currentTarget.value = ''
+              }} />
+            </label>
+            <span className="chat-composer-note">Enter to send · Shift + Enter for a new line</span>
+            <button className="chat-send-button" type="submit" aria-label="Start investigation" title="Start investigation" disabled={isSubmitting}>
+              {isSubmitting ? <LoaderCircle size={18} className="chat-send-loading" /> : <Send size={17} />}
+            </button>
+          </div>
+        </div>
+        <p className="chat-disclaimer">Up to 8 files · 10 MB per image · 256 KB per text file. Analysis tools are demo-only.</p>
+      </form>
+    </section>
+  </motion.div>
+}
+
 function InvestigationWorkspace({ active, investigations, search, statusFilter, onStatusFilter, onOpen, onNew, onUpdate, onDelete, onAddEvidence, onEditEvidence, onDeleteEvidence, onAnalyze, onResolve, onToast, focusedEvidenceId }: {
   active?: Investigation
   investigations: Investigation[]
@@ -939,7 +1058,7 @@ function InvestigationWorkspace({ active, investigations, search, statusFilter, 
 
   return <motion.div className="investigations-page page-enter" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
     <div className="page-heading workspace-heading">
-      <div><div className="eyebrow"><span className="breadcrumb-link">Investigations</span><ChevronRight size={12} /> {active.id}</div><h1>{active.title}</h1><p>Captured {formatRelative(active.createdAt)} <span className="inline-dot">·</span> Last updated just now</p></div>
+      <div><div className="eyebrow"><span className="breadcrumb-link">Investigations</span><ChevronRight size={12} /> {active.id}</div><h1>Investigation details</h1><p>Captured {formatRelative(active.createdAt)} <span className="inline-dot">·</span> Last updated just now</p></div>
       <div className="heading-actions"><button className="button button-quiet delete-workspace" title="Delete investigation" onClick={onDelete}><Trash2 size={16} /><span>Delete</span></button><button className="button button-outline" onClick={onResolve}>{active.status === 'Resolved' ? <Activity size={16} /> : <Check size={16} />}{active.status === 'Resolved' ? 'Reopen' : 'Mark resolved'}</button><button className="button button-primary" onClick={onAnalyze}><Sparkles size={16} /> Analyze evidence</button></div>
     </div>
     <div className="workspace-toolbar">
@@ -1106,6 +1225,29 @@ function ReportsPage({ investigations, categoryData }: { investigations: Investi
     <div className="report-stats"><div className="panel report-stat"><span>Resolution rate</span><strong>{investigations.length ? Math.round((investigations.filter((item) => item.status === 'Resolved').length / investigations.length) * 100) : 0}%</strong><small><span className="green-text">↑ 8.4%</span> vs. previous period</small></div><div className="panel report-stat"><span>Evidence collected</span><strong>{investigations.reduce((sum, item) => sum + item.evidence.length, 0)}</strong><small>Across {investigations.length} investigations</small></div><div className="panel report-stat"><span>Open investigations</span><strong>{investigations.filter((item) => item.status !== 'Resolved').length}</strong><small>Active and analyzing</small></div></div>
     <div className="reports-grid"><section className="panel report-chart"><div className="section-heading"><div><h2>Weekly activity</h2><p>Investigation volume in the last 7 days</p></div></div><div className="report-chart-inner"><Suspense fallback={<div className="chart-skeleton" />}><ReportsBarChart /></Suspense></div></section>
       <section className="panel report-chart"><div className="section-heading"><div><h2>Issue breakdown</h2><p>By category</p></div></div><div className="report-category-list">{categoryData.map((item, index) => <div key={item.name}><span><i style={{ background: categoryColors[index % categoryColors.length] }} />{item.name}</span><strong>{item.value}</strong><div><i style={{ width: `${Math.max(4, (item.value / Math.max(1, investigations.length)) * 100)}%`, background: categoryColors[index % categoryColors.length] }} /></div></div>)}</div></section></div>
+    <section className="panel report-findings">
+      <div className="section-heading"><div><h2>Investigation findings</h2><p>Problem descriptions, evidence, identified root causes, and resolution steps.</p></div></div>
+      {investigations.length ? <div className="report-finding-list">{investigations.map((item) => (
+        <article className="report-finding-card" key={item.id}>
+          <div className="report-finding-header"><div><h3>{item.title}</h3><span>{item.id} · {item.category}</span></div><StatusBadge status={item.status} /></div>
+          <div className="report-finding-grid">
+            <section className="report-finding-block"><h4>Problem description</h4><p>{item.description || 'No problem description was provided.'}</p></section>
+            <section className="report-finding-block"><h4>Evidence findings <span>({item.evidence.length})</span></h4>
+              {item.evidence.length ? <div className="report-evidence-list">{item.evidence.map((evidence) => (
+                <details className="report-evidence-item" key={evidence.id}>
+                  <summary><strong>{evidence.title}</strong><span>{evidence.kind}</span></summary>
+                  {evidence.dataUrl ? <p>Image evidence attached ({evidence.fileName ?? evidence.title}). View it in the Evidence library.</p> : <pre>{evidence.content || 'No text content was captured.'}</pre>}
+                </details>
+              ))}</div> : <p>No evidence has been attached.</p>}
+            </section>
+            <section className="report-finding-block report-root-cause"><h4>Root cause found</h4><p>{item.rootCause || 'Not identified yet'}</p></section>
+            <section className="report-finding-block"><h4>Resolution steps</h4>
+              {item.verification.length ? <ul className="report-resolution-list">{item.verification.map((step, index) => <li key={`${step.label}-${index}`}><span>{step.label}</span><small>{step.done ? 'Verified' : 'Pending'}</small></li>)}</ul> : <p>No resolution steps have been recorded.</p>}
+            </section>
+          </div>
+        </article>
+      ))}</div> : <EmptyState title="No investigation findings yet" message="Create an investigation to see its problem description, evidence, and root cause here." />}
+    </section>
   </motion.div>
 }
 

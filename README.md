@@ -22,6 +22,7 @@ npm run lint
 
 - Overview charts, recent investigations, and an activity timeline.
 - Responsive Bento quick actions for adding evidence, starting investigations, and revisiting causes and saved solutions.
+- Single-prompt investigation composer with multi-file image, log, code, and configuration attachments.
 - Editable investigations with searchable status filters and local persistence.
 - Evidence library for code, logs, configuration, terminal output, and uploaded screenshots.
 - Draggable React Flow cause-and-effect explorer.

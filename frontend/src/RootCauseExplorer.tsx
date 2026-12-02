@@ -33,8 +33,8 @@ const initialEdges: Edge[] = [
   { id: 'e-evidence-sync', source: 'evidence', target: 'cause-sync', style: { stroke: 'var(--graph-edge)', strokeWidth: 1.8 } },
   { id: 'e-evidence-pool', source: 'evidence', target: 'cause-pool', style: { stroke: 'var(--graph-edge)', strokeWidth: 1.8 } },
   { id: 'e-sync-root', source: 'cause-sync', target: 'root', style: { stroke: 'var(--graph-edge)', strokeWidth: 1.8 } },
-  { id: 'e-pool-root', source: 'cause-pool', target: 'root', animated: true, style: { stroke: '#42ae88', strokeWidth: 2.4 } },
-  { id: 'e-root-solution', source: 'root', target: 'solution', animated: true, style: { stroke: '#42ae88', strokeWidth: 2.2 } },
+  { id: 'e-pool-root', source: 'cause-pool', target: 'root', animated: true, style: { stroke: 'var(--green-accent)', strokeWidth: 2.4 } },
+  { id: 'e-root-solution', source: 'root', target: 'solution', animated: true, style: { stroke: 'var(--green-accent)', strokeWidth: 2.2 } },
 ]
 const mobilePositions: Record<string, { x: number; y: number }> = {
   error: { x: 65, y: 20 },

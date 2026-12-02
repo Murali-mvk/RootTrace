@@ -12,36 +12,39 @@
   font-weight: 400;
 
   --background: #f5f2fa;
-  --background-deep: #efebf6;
-  --surface: #f5f2fa;
-  --surface-raised: #fcfaff;
-  --surface-inset: #efebf6;
-  --text: #1e2b50;
-  --muted: #74758f;
-  --muted-light: #9898ad;
-  --accent: #7562db;
-  --accent-light: #e5defa;
-  --green: #64c7a5;
+  --background-deep: #f0ecf7;
+  --surface: #fcfaff;
+  --surface-raised: #ffffff;
+  --surface-inset: #f3eff9;
+  --text: #202b50;
+  --muted: #85839b;
+  --muted-light: #a09db1;
+  --accent: #7965df;
+  --accent-secondary: #a99aef;
+  --accent-light: #eae4fa;
+  --green: #65c7a5;
   --amber: #f0b878;
-  --red: #ef8d91;
+  --red: #e98d98;
   --blue: #719edb;
-  --border: rgba(117, 98, 219, 0.12);
-  --chart-grid: rgba(117, 98, 219, 0.11);
-  --graph-edge: #b8b2cf;
-  --graph-dots: #d6d0e3;
+  --border: #e9e3f1;
+  --border-soft: rgba(233, 227, 241, 0.72);
+  --chart-grid: rgba(121, 101, 223, 0.11);
+  --graph-edge: #c6bfd8;
+  --graph-dots: #ddd7e8;
   --minimap-mask: rgba(245, 242, 250, 0.7);
-  --violet-accent: #7562db;
+  --violet-accent: #7965df;
   --amber-accent: #f0b878;
   --blue-accent: #719edb;
-  --rose-accent: #ef8d91;
-  --green-accent: #64c7a5;
+  --rose-accent: #e98d98;
+  --green-accent: #65c7a5;
   --teal-accent: #64bcb5;
-  --shadow-soft: 8px 8px 19px rgba(172, 164, 195, 0.22), -7px -7px 17px rgba(255, 255, 255, 0.82);
-  --shadow-card: 9px 10px 24px rgba(172, 164, 195, 0.19), -8px -8px 20px rgba(255, 255, 255, 0.84);
-  --shadow-raised: 4px 5px 12px rgba(172, 164, 195, 0.22), -4px -4px 11px rgba(255, 255, 255, 0.88), inset 1px 1px 1px rgba(255, 255, 255, 0.86);
-  --shadow-pressed: inset 4px 4px 9px rgba(172, 164, 195, 0.2), inset -4px -4px 9px rgba(255, 255, 255, 0.82);
-  --radius-card: 18px;
-  --radius-control: 11px;
+  --shadow-soft: 6px 7px 18px rgba(119, 99, 170, 0.09), -6px -6px 17px rgba(255, 255, 255, 0.78);
+  --shadow-card: 8px 9px 22px rgba(119, 99, 170, 0.11), -7px -7px 19px rgba(255, 255, 255, 0.82);
+  --shadow-raised: 3px 4px 10px rgba(119, 99, 170, 0.11), -3px -3px 9px rgba(255, 255, 255, 0.86), inset 1px 1px 1px rgba(255, 255, 255, 0.8);
+  --shadow-pressed: inset 3px 3px 8px rgba(119, 99, 170, 0.09), inset -3px -3px 8px rgba(255, 255, 255, 0.88);
+  --shadow-accent: 0 5px 13px rgba(121, 101, 223, 0.2);
+  --radius-card: 20px;
+  --radius-control: 14px;
   --radius-pill: 999px;
 }
 
@@ -56,12 +59,14 @@
   --muted: #ada9c2;
   --muted-light: #85839f;
   --accent: #a99aef;
+  --accent-secondary: #a99aef;
   --accent-light: #45405f;
-  --green: #64c7a5;
+  --green: #65c7a5;
   --amber: #f0b878;
-  --red: #ef8d91;
+  --red: #e98d98;
   --blue: #86aee1;
   --border: rgba(193, 184, 231, 0.12);
+  --border-soft: rgba(193, 184, 231, 0.12);
   --chart-grid: rgba(193, 184, 231, 0.11);
   --graph-edge: #5e5b79;
   --graph-dots: #39374f;
@@ -69,13 +74,14 @@
   --violet-accent: #a99aef;
   --amber-accent: #f0b878;
   --blue-accent: #86aee1;
-  --rose-accent: #ef8d91;
-  --green-accent: #64c7a5;
+  --rose-accent: #e98d98;
+  --green-accent: #65c7a5;
   --teal-accent: #70c5bd;
   --shadow-soft: 8px 8px 20px rgba(7, 8, 18, 0.34), -5px -5px 15px rgba(77, 73, 112, 0.16);
   --shadow-card: 8px 9px 22px rgba(7, 8, 18, 0.3), -6px -6px 17px rgba(77, 73, 112, 0.14);
   --shadow-raised: 4px 5px 11px rgba(7, 8, 18, 0.34), -3px -3px 9px rgba(77, 73, 112, 0.17), inset 1px 1px 1px rgba(255, 255, 255, 0.04);
   --shadow-pressed: inset 4px 4px 9px rgba(7, 8, 18, 0.3), inset -3px -3px 9px rgba(77, 73, 112, 0.14);
+  --shadow-accent: 0 5px 14px rgba(7, 8, 18, 0.28);
 }
 
 * { box-sizing: border-box; }
