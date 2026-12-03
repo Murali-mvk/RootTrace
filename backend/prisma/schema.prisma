@@ -1,0 +1,98 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ----------------------------------
+// USER
+// ----------------------------------
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  investigations Investigation[]
+}
+
+// ----------------------------------
+// INVESTIGATION
+// ----------------------------------
+
+model Investigation {
+  id   String @id @default(uuid())
+  code String @unique
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  title       String
+  category    String
+  severity    String
+  language    String
+  environment String
+  description String @db.Text
+
+  tags String[] @default([])
+
+  status    String @default("Active")
+  rootCause String @default("Not identified yet") @db.Text
+
+  analysis Json?
+
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  evidence Evidence[]
+  checks   VerificationCheck[]
+
+  @@index([userId])
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+// ----------------------------------
+// EVIDENCE
+// ----------------------------------
+
+model Evidence {
+  id String @id @default(uuid())
+
+  investigationId String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+
+  kind    String
+  title   String
+  content String @default("") @db.Text
+
+  fileUrl  String?
+  fileName String?
+
+  createdAt DateTime @default(now())
+
+  @@index([investigationId])
+}
+
+// ----------------------------------
+// VERIFICATION CHECKLIST
+// ----------------------------------
+
+model VerificationCheck {
+  id String @id @default(uuid())
+
+  investigationId String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+
+  label    String
+  done     Boolean @default(false)
+  position Int
+
+  @@index([investigationId, position])
+}

@@ -1,0 +1,105 @@
+
+const API_BASE_URL = (
+  import.meta.env.VITE_API_URL || "http://localhost:5000"
+).replace(/\/$/, "");
+
+export class ApiError extends Error {
+  status: number;
+  data: unknown;
+
+  constructor(message: string, status: number, data: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.data = data;
+  }
+}
+
+export async function apiRequest<T>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(options.headers);
+
+  // Do not manually set Content-Type for FormData.
+  // The browser must add its multipart boundary.
+  if (
+    options.body &&
+    !(options.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(
+    `${API_BASE_URL}${endpoint}`,
+    {
+      ...options,
+      headers,
+      credentials: "include"
+    }
+  );
+
+  let data: unknown = null;
+
+  if (response.status !== 204) {
+    const contentType = response.headers.get("content-type");
+
+    if (contentType?.includes("application/json")) {
+      data = await response.json();
+    } else {
+      data = await response.text();
+    }
+  }
+
+  if (!response.ok) {
+    let message = "Something went wrong. Please try again.";
+
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      "message" in data &&
+      typeof data.message === "string"
+    ) {
+      message = data.message;
+    } else if (typeof data === "string" && data.length > 0) {
+      message = data;
+    }
+
+    throw new ApiError(message, response.status, data);
+  }
+
+  return data as T;
+}
+
+export function apiGet<T>(endpoint: string): Promise<T> {
+  return apiRequest<T>(endpoint, {
+    method: "GET"
+  });
+}
+
+export function apiPost<T>(
+  endpoint: string,
+  body?: unknown
+): Promise<T> {
+  return apiRequest<T>(endpoint, {
+    method: "POST",
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+export function apiPatch<T>(
+  endpoint: string,
+  body?: unknown
+): Promise<T> {
+  return apiRequest<T>(endpoint, {
+    method: "PATCH",
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+export function apiDelete<T>(endpoint: string): Promise<T> {
+  return apiRequest<T>(endpoint, {
+    method: "DELETE"
+  });
+}
