@@ -5,11 +5,13 @@ const PORT = Number(process.env.PORT) || 5000;
 
 let isShuttingDown = false;
 
-const server = app.listen(PORT, () => {
+const HOST = "0.0.0.0";
+
+const server = app.listen(PORT, HOST, () => {
   console.log("-----------------------------------");
   console.log("RootTrace backend started!");
-  console.log(`Server: http://localhost:${PORT}`);
-  console.log(`Health: http://localhost:${PORT}/api/health`);
+  console.log(`Server: http://${HOST}:${PORT}`);
+  console.log(`Health: http://${HOST}:${PORT}/api/health`);
   console.log("-----------------------------------");
 });
 
