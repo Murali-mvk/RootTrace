@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export {};
 
@@ -9,6 +10,8 @@ declare global {
         name: string;
         email: string;
       };
+      accessToken?: string;
+      supabase?: SupabaseClient;
     }
   }
 }

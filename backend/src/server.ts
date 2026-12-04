@@ -1,8 +1,5 @@
-
 import "dotenv/config";
-
 import app from "./app.js";
-import { prisma } from "./lib/prisma.js";
 
 const PORT = Number(process.env.PORT) || 5000;
 
@@ -18,20 +15,13 @@ const server = app.listen(PORT, () => {
 
 async function shutdown(signal: string) {
   if (isShuttingDown) return;
-
   isShuttingDown = true;
 
   console.log(`${signal} received. Shutting down...`);
 
-  server.close(async () => {
-    try {
-      await prisma.$disconnect();
-      console.log("Database disconnected.");
-      process.exit(0);
-    } catch (error) {
-      console.error("Shutdown error:", error);
-      process.exit(1);
-    }
+  server.close(() => {
+    console.log("HTTP server closed.");
+    process.exit(0);
   });
 
   setTimeout(() => {

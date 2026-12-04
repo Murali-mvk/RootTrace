@@ -1,27 +1,34 @@
-
 import { Router } from "express";
-
-import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/requireAuth.js";
-
 import {
   createInvestigationSchema,
   updateInvestigationSchema,
   investigationQuerySchema,
 } from "../schemas/investigation.schema.js";
-
 import { generateInvestigationCode } from "../utils/investigationCode.js";
+import { logActivity } from "../services/activity.service.js";
+import { getVerificationChecks } from "../services/verification.service.js";
 
 const router = Router();
 
-// ==========================================
-// CREATE INVESTIGATION
-// POST /api/investigations
-// ==========================================
+function getParamId(raw: string | string[] | undefined): string {
+  return Array.isArray(raw) ? raw[0] ?? "" : raw ?? "";
+}
 
+function normalizeStatus(
+  status?: string
+): "active" | "resolved" | "archived" | undefined {
+  if (!status) return undefined;
+  const lower = status.toLowerCase();
+  if (lower === "active" || lower === "resolved" || lower === "archived") {
+    return lower;
+  }
+  return undefined;
+}
+
+// POST /api/investigations
 router.post("/", requireAuth, async (req, res) => {
   const result = createInvestigationSchema.safeParse(req.body);
-
   if (!result.success) {
     return res.status(400).json({
       success: false,
@@ -34,21 +41,36 @@ router.post("/", requireAuth, async (req, res) => {
   }
 
   const userId = req.user!.id;
+  const code = generateInvestigationCode();
 
-  const investigation = await prisma.investigation.create({
-    data: {
-      ...result.data,
-      code: generateInvestigationCode(),
-      userId,
-    },
-    include: {
-      _count: {
-        select: {
-          evidence: true,
-          checks: true,
-        },
-      },
-    },
+  const { data: investigation, error } = await req.supabase!
+    .from("investigations")
+    .insert({
+      user_id: userId,
+      code,
+      title: result.data.title,
+      category: result.data.category,
+      severity: result.data.severity,
+      language: result.data.language,
+      environment: result.data.environment,
+      description: result.data.description,
+      tags: result.data.tags,
+      status: "active",
+      root_cause: "Not identified yet",
+    })
+    .select("*")
+    .single();
+
+  if (error || !investigation) {
+    return res.status(400).json({
+      success: false,
+      message: error?.message || "Failed to create investigation.",
+    });
+  }
+
+  await logActivity(req.supabase!, userId, "investigation.created", investigation.id, {
+    title: investigation.title,
+    code: investigation.code,
   });
 
   return res.status(201).json({
@@ -58,14 +80,9 @@ router.post("/", requireAuth, async (req, res) => {
   });
 });
 
-// ==========================================
-// GET ALL INVESTIGATIONS
 // GET /api/investigations
-// ==========================================
-
 router.get("/", requireAuth, async (req, res) => {
   const result = investigationQuerySchema.safeParse(req.query);
-
   if (!result.success) {
     return res.status(400).json({
       success: false,
@@ -77,82 +94,44 @@ router.get("/", requireAuth, async (req, res) => {
     });
   }
 
-  const {
-    page,
-    limit,
-    status,
-    severity,
-    category,
-    search,
-  } = result.data;
-
+  const { page, limit, status, severity, category, search } = result.data;
   const userId = req.user!.id;
+  const offset = (page - 1) * limit;
 
-  const where = {
-    userId,
+  let query = req.supabase!
+    .from("investigations")
+    .select("*", { count: "exact" })
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .range(offset, offset + limit - 1);
 
-    ...(status ? { status } : {}),
+  const normalizedStatus = normalizeStatus(status);
+  if (normalizedStatus) query = query.eq("status", normalizedStatus);
+  if (severity) query = query.eq("severity", severity);
+  if (category) query = query.eq("category", category);
+  if (search) {
+    const safeSearch = search.replace(/[%_,()]/g, " ").trim();
+    if (safeSearch) {
+      query = query.or(
+        `title.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%,code.ilike.%${safeSearch}%`
+      );
+    }
+  }
 
-    ...(severity ? { severity } : {}),
+  const { data: investigations, count, error } = await query;
+  if (error) {
+    return res.status(500).json({
+      success: false,
+      message: `Failed to fetch investigations: ${error.message}`,
+    });
+  }
 
-    ...(category ? { category } : {}),
-
-    ...(search
-      ? {
-          OR: [
-            {
-              title: {
-                contains: search,
-                mode: "insensitive" as const,
-              },
-            },
-            {
-              description: {
-                contains: search,
-                mode: "insensitive" as const,
-              },
-            },
-            {
-              code: {
-                contains: search,
-                mode: "insensitive" as const,
-              },
-            },
-          ],
-        }
-      : {}),
-  };
-
-  const skip = (page - 1) * limit;
-
-  const [investigations, total] = await Promise.all([
-    prisma.investigation.findMany({
-      where,
-      orderBy: {
-        createdAt: "desc",
-      },
-      skip,
-      take: limit,
-      include: {
-        _count: {
-          select: {
-            evidence: true,
-            checks: true,
-          },
-        },
-      },
-    }),
-
-    prisma.investigation.count({
-      where,
-    }),
-  ]);
-
+  const total = count ?? 0;
   const totalPages = Math.ceil(total / limit);
 
   return res.status(200).json({
     success: true,
-    investigations,
+    investigations: investigations ?? [],
     pagination: {
       page,
       limit,
@@ -164,59 +143,59 @@ router.get("/", requireAuth, async (req, res) => {
   });
 });
 
-// ==========================================
-// GET ONE INVESTIGATION
 // GET /api/investigations/:id
-// ==========================================
-
 router.get("/:id", requireAuth, async (req, res) => {
   const userId = req.user!.id;
-  const rawId = req.params.id;
+  const investigationId = getParamId(req.params.id);
 
-const investigationId = Array.isArray(rawId)
-  ? rawId[0]
-  : rawId;
+  const { data: investigation, error } = await req.supabase!
+    .from("investigations")
+    .select("*")
+    .eq("id", investigationId)
+    .eq("user_id", userId)
+    .maybeSingle();
 
-  const investigation = await prisma.investigation.findFirst({
-    where: {
-      id: investigationId,
-      userId,
-    },
-    include: {
-      evidence: {
-        orderBy: {
-          createdAt: "asc",
-        },
-      },
-      checks: {
-        orderBy: {
-          position: "asc",
-        },
-      },
-    },
-  });
-
-  if (!investigation) {
+  if (error || !investigation) {
     return res.status(404).json({
       success: false,
       message: "Investigation not found.",
     });
   }
 
+  const [evidenceRes, causesRes, solutionsRes, checks] = await Promise.all([
+    req.supabase!
+      .from("evidence")
+      .select("*")
+      .eq("investigation_id", investigationId)
+      .order("created_at", { ascending: true }),
+    req.supabase!
+      .from("possible_causes")
+      .select("*")
+      .eq("investigation_id", investigationId)
+      .order("rank", { ascending: true }),
+    req.supabase!
+      .from("solutions")
+      .select("*")
+      .eq("investigation_id", investigationId)
+      .order("created_at", { ascending: true }),
+    getVerificationChecks(req.supabase!, investigationId),
+  ]);
+
   return res.status(200).json({
     success: true,
-    investigation,
+    investigation: {
+      ...investigation,
+      evidence: evidenceRes.data ?? [],
+      possible_causes: causesRes.data ?? [],
+      solutions: solutionsRes.data ?? [],
+      verification_steps: checks,
+    },
   });
 });
 
-// ==========================================
-// UPDATE INVESTIGATION
 // PATCH /api/investigations/:id
-// ==========================================
-
 router.patch("/:id", requireAuth, async (req, res) => {
   const result = updateInvestigationSchema.safeParse(req.body);
-
   if (!result.success) {
     return res.status(400).json({
       success: false,
@@ -229,56 +208,47 @@ router.patch("/:id", requireAuth, async (req, res) => {
   }
 
   const userId = req.user!.id;
-  const rawId = req.params.id;
+  const investigationId = getParamId(req.params.id);
 
-const investigationId = Array.isArray(rawId)
-  ? rawId[0]
-  : rawId;
+  const updatePayload: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
 
-  // Check ownership before updating
-  const existing = await prisma.investigation.findFirst({
-    where: {
-      id: investigationId,
-      userId,
-    },
-    select: {
-      id: true,
-    },
-  });
+  if (result.data.title !== undefined) updatePayload.title = result.data.title;
+  if (result.data.category !== undefined) updatePayload.category = result.data.category;
+  if (result.data.severity !== undefined) updatePayload.severity = result.data.severity;
+  if (result.data.language !== undefined) updatePayload.language = result.data.language;
+  if (result.data.environment !== undefined) updatePayload.environment = result.data.environment;
+  if (result.data.description !== undefined) updatePayload.description = result.data.description;
+  if (result.data.tags !== undefined) updatePayload.tags = result.data.tags;
 
-  if (!existing) {
+  const rootCauseValue = result.data.root_cause ?? result.data.rootCause;
+  if (rootCauseValue !== undefined) updatePayload.root_cause = rootCauseValue;
+
+  const nextStatus = normalizeStatus(result.data.status);
+  if (nextStatus !== undefined) {
+    updatePayload.status = nextStatus;
+    updatePayload.resolved_at =
+      nextStatus === "resolved" ? new Date().toISOString() : null;
+  }
+
+  const { data: investigation, error } = await req.supabase!
+    .from("investigations")
+    .update(updatePayload)
+    .eq("id", investigationId)
+    .eq("user_id", userId)
+    .select("*")
+    .maybeSingle();
+
+  if (error || !investigation) {
     return res.status(404).json({
       success: false,
-      message: "Investigation not found.",
+      message: error?.message || "Investigation not found.",
     });
   }
 
-  const updateData = {
-    ...result.data,
-
-    ...(result.data.status
-      ? {
-          resolvedAt:
-            result.data.status === "Resolved"
-              ? new Date()
-              : null,
-        }
-      : {}),
-  };
-
-  const investigation = await prisma.investigation.update({
-    where: {
-      id: existing.id,
-    },
-    data: updateData,
-    include: {
-      _count: {
-        select: {
-          evidence: true,
-          checks: true,
-        },
-      },
-    },
+  await logActivity(req.supabase!, userId, "investigation.updated", investigation.id, {
+    fields: Object.keys(updatePayload),
   });
 
   return res.status(200).json({
@@ -288,32 +258,36 @@ const investigationId = Array.isArray(rawId)
   });
 });
 
-// ==========================================
-// DELETE INVESTIGATION
 // DELETE /api/investigations/:id
-// ==========================================
-
 router.delete("/:id", requireAuth, async (req, res) => {
   const userId = req.user!.id;
-  const rawId = req.params.id;
+  const investigationId = getParamId(req.params.id);
 
-const investigationId = Array.isArray(rawId)
-  ? rawId[0]
-  : rawId;
+  const { data: deleted, error } = await req.supabase!
+    .from("investigations")
+    .delete()
+    .eq("id", investigationId)
+    .eq("user_id", userId)
+    .select("id, title");
 
-  const deleted = await prisma.investigation.deleteMany({
-    where: {
-      id: investigationId,
-      userId,
-    },
-  });
+  if (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
 
-  if (deleted.count === 0) {
+  if (!deleted || deleted.length === 0) {
     return res.status(404).json({
       success: false,
       message: "Investigation not found.",
     });
   }
+
+  await logActivity(req.supabase!, userId, "investigation.deleted", null, {
+    investigationId,
+    title: deleted[0]?.title,
+  });
 
   return res.status(200).json({
     success: true,

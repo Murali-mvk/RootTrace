@@ -1,55 +1,104 @@
-
 import multer from "multer";
 import path from "node:path";
-import { mkdirSync } from "node:fs";
-import { randomUUID } from "node:crypto";
 
-// Location where uploaded files will be stored
-export const uploadDirectory = path.resolve(
-  process.cwd(),
-  "uploads"
-);
+export const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
-// Create uploads folder if it does not exist
-mkdirSync(uploadDirectory, { recursive: true });
+const ALLOWED_EXTENSIONS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".webp",
+  ".gif",
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".csv",
+  ".xls",
+  ".xlsx",
+  ".txt",
+  ".log",
+  ".out",
+  ".md",
+  ".json",
+  ".yaml",
+  ".yml",
+  ".env",
+  ".toml",
+  ".ini",
+  ".conf",
+  ".config",
+  ".xml",
+  ".js",
+  ".jsx",
+  ".ts",
+  ".tsx",
+  ".py",
+  ".java",
+  ".go",
+  ".rs",
+  ".sql",
+  ".sh",
+]);
 
-// Configure file storage
-const storage = multer.diskStorage({
-  destination: (_req, _file, callback) => {
-    callback(null, uploadDirectory);
-  },
-
-  filename: (_req, file, callback) => {
-    const extension = path.extname(file.originalname).toLowerCase();
-
-    const uniqueName = `${randomUUID()}${extension}`;
-
-    callback(null, uniqueName);
-  },
-});
-
-// Allowed image formats
-const allowedMimeTypes = [
+const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
-];
+  "image/gif",
+  "application/pdf",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "text/csv",
+  "application/csv",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "text/plain",
+  "text/markdown",
+  "application/json",
+  "application/xml",
+  "text/xml",
+  "application/javascript",
+  "text/javascript",
+  "application/octet-stream",
+]);
 
-// Configure Multer
+export function inferEvidenceType(
+  fileName: string,
+  mimeType: string
+): "screenshot" | "code" | "terminal" | "log" | "configuration" | "other" {
+  if (mimeType.startsWith("image/")) return "screenshot";
+  const ext = path.extname(fileName).toLowerCase();
+  if ([".log", ".txt", ".out"].includes(ext)) return "log";
+  if ([".js", ".jsx", ".ts", ".tsx", ".py", ".java", ".go", ".rs", ".sql", ".sh"].includes(ext)) {
+    return "code";
+  }
+  if ([".json", ".yaml", ".yml", ".env", ".toml", ".ini", ".conf", ".config", ".xml", ".csv"].includes(ext)) {
+    return "configuration";
+  }
+  return "other";
+}
+
 export const upload = multer({
-  storage,
-
+  storage: multer.memoryStorage(),
   limits: {
-    fileSize: 5 * 1024 * 1024,
+    fileSize: MAX_FILE_SIZE_BYTES,
     files: 10,
   },
-
   fileFilter: (_req, file, callback) => {
-    if (allowedMimeTypes.includes(file.mimetype)) {
+    const ext = path.extname(file.originalname).toLowerCase();
+    const mimeAllowed =
+      ALLOWED_MIME_TYPES.has(file.mimetype) ||
+      file.mimetype.startsWith("text/") ||
+      file.mimetype.startsWith("image/");
+    const extAllowed = ALLOWED_EXTENSIONS.has(ext);
+
+    if (mimeAllowed || extAllowed) {
       callback(null, true);
     } else {
       callback(
-        new Error("Only JPEG, PNG and WebP images are allowed.")
+        new Error(
+          "Unsupported file type. Allowed: images, PDF, DOC/DOCX, CSV/Excel, logs, code, and text/config files."
+        )
       );
     }
   },

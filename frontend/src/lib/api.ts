@@ -1,3 +1,4 @@
+import { supabase } from "./supabase";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_URL || "http://localhost:5000"
@@ -21,8 +22,15 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const headers = new Headers(options.headers);
 
-  // Do not manually set Content-Type for FormData.
-  // The browser must add its multipart boundary.
+  if (!headers.has("Authorization")) {
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    if (session?.access_token) {
+      headers.set("Authorization", `Bearer ${session.access_token}`);
+    }
+  }
+
   if (
     options.body &&
     !(options.body instanceof FormData) &&
@@ -31,20 +39,16 @@ export async function apiRequest<T>(
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(
-    `${API_BASE_URL}${endpoint}`,
-    {
-      ...options,
-      headers,
-      credentials: "include"
-    }
-  );
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers,
+    credentials: "include",
+  });
 
   let data: unknown = null;
 
   if (response.status !== 204) {
     const contentType = response.headers.get("content-type");
-
     if (contentType?.includes("application/json")) {
       data = await response.json();
     } else {
@@ -54,18 +58,16 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     let message = "Something went wrong. Please try again.";
-
     if (
       typeof data === "object" &&
       data !== null &&
       "message" in data &&
-      typeof data.message === "string"
+      typeof (data as { message?: unknown }).message === "string"
     ) {
-      message = data.message;
+      message = (data as { message: string }).message;
     } else if (typeof data === "string" && data.length > 0) {
       message = data;
     }
-
     throw new ApiError(message, response.status, data);
   }
 
@@ -73,33 +75,28 @@ export async function apiRequest<T>(
 }
 
 export function apiGet<T>(endpoint: string): Promise<T> {
-  return apiRequest<T>(endpoint, {
-    method: "GET"
-  });
+  return apiRequest<T>(endpoint, { method: "GET" });
 }
 
-export function apiPost<T>(
-  endpoint: string,
-  body?: unknown
-): Promise<T> {
+export function apiPost<T>(endpoint: string, body?: unknown): Promise<T> {
   return apiRequest<T>(endpoint, {
     method: "POST",
-    body: body === undefined ? undefined : JSON.stringify(body)
+    body:
+      body === undefined
+        ? undefined
+        : body instanceof FormData
+          ? body
+          : JSON.stringify(body),
   });
 }
 
-export function apiPatch<T>(
-  endpoint: string,
-  body?: unknown
-): Promise<T> {
+export function apiPatch<T>(endpoint: string, body?: unknown): Promise<T> {
   return apiRequest<T>(endpoint, {
     method: "PATCH",
-    body: body === undefined ? undefined : JSON.stringify(body)
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
 export function apiDelete<T>(endpoint: string): Promise<T> {
-  return apiRequest<T>(endpoint, {
-    method: "DELETE"
-  });
+  return apiRequest<T>(endpoint, { method: "DELETE" });
 }

@@ -1,17 +1,31 @@
-
 import type { Request, Response, NextFunction } from "express";
+import {
+  createUserSupabaseClient,
+  getSupabasePublicClient,
+} from "../lib/supabase.js";
 
-import { verifyToken } from "../lib/auth.js";
-import { prisma } from "../lib/prisma.js";
+function extractToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.slice(7).trim();
+    if (token) return token;
+  }
+
+  const cookieToken = req.cookies?.roottrace_token;
+  if (typeof cookieToken === "string" && cookieToken.trim().length > 0) {
+    return cookieToken.trim();
+  }
+
+  return null;
+}
 
 export async function requireAuth(
   req: Request,
   res: Response,
   next: NextFunction
 ) {
-  const token = req.cookies?.roottrace_token;
+  const token = extractToken(req);
 
-  // Check whether the cookie exists
   if (!token) {
     return res.status(401).json({
       success: false,
@@ -19,51 +33,70 @@ export async function requireAuth(
     });
   }
 
-  // Verify the JWT
-  let decoded;
-
   try {
-    decoded = verifyToken(token);
-  } catch {
+    const supabasePublic = getSupabasePublicClient();
+    const { data, error } = await supabasePublic.auth.getUser(token);
+
+    if (error || !data.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid or expired authentication token.",
+      });
+    }
+
+    const authUser = data.user;
+    const email = authUser.email ?? "";
+    const metaName =
+      typeof authUser.user_metadata?.full_name === "string"
+        ? authUser.user_metadata.full_name
+        : typeof authUser.user_metadata?.name === "string"
+          ? authUser.user_metadata.name
+          : email.split("@")[0] || "RootTrace User";
+
+    const userClient = createUserSupabaseClient(token);
+
+    // Ensure profile exists for the authenticated user (RLS: id = auth.uid())
+    const { data: existingProfile } = await userClient
+      .from("profiles")
+      .select("id, full_name, email")
+      .eq("id", authUser.id)
+      .maybeSingle();
+
+    let displayName = existingProfile?.full_name || metaName;
+
+    if (!existingProfile) {
+      const { data: inserted } = await userClient
+        .from("profiles")
+        .upsert(
+          {
+            id: authUser.id,
+            full_name: metaName,
+            email,
+          },
+          { onConflict: "id" }
+        )
+        .select("full_name")
+        .maybeSingle();
+
+      if (inserted?.full_name) {
+        displayName = inserted.full_name;
+      }
+    }
+
+    req.user = {
+      id: authUser.id,
+      name: displayName,
+      email,
+    };
+    req.accessToken = token;
+    req.supabase = userClient;
+
+    return next();
+  } catch (err) {
+    console.error("Auth verification error:", err);
     return res.status(401).json({
       success: false,
-      message: "Invalid or expired authentication token.",
+      message: "Authentication verification failed.",
     });
   }
-
-  // Make sure the token contains a user ID
-  if (
-    typeof decoded === "string" ||
-    typeof decoded.userId !== "string"
-  ) {
-    return res.status(401).json({
-      success: false,
-      message: "Invalid authentication token.",
-    });
-  }
-
-  // Find the user in PostgreSQL
-  const user = await prisma.user.findUnique({
-    where: {
-      id: decoded.userId,
-    },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-    },
-  });
-
-  if (!user) {
-    return res.status(401).json({
-      success: false,
-      message: "User account not found.",
-    });
-  }
-
-  // Attach the authenticated user to the request
-  req.user = user;
-
-  // Allow the request to continue
-  next();
 }

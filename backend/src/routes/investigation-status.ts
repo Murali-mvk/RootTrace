@@ -1,155 +1,178 @@
-
 import { Router } from "express";
-
-import { prisma } from "../lib/prisma.js";
-
 import { requireAuth } from "../middleware/requireAuth.js";
-
 import { getVerificationProgress } from "../services/verification.service.js";
+import { logActivity } from "../services/activity.service.js";
 
 const router = Router();
 
-// ==========================================
-// HELPER: GET INVESTIGATION ID
-// ==========================================
-
 function getParam(value: string | string[] | undefined): string {
-  return Array.isArray(value)
-    ? value[0] ?? ""
-    : value ?? "";
+  return Array.isArray(value) ? value[0] ?? "" : value ?? "";
 }
 
-// ==========================================
-// RESOLVE INVESTIGATION
 // PATCH /api/investigations/:id/resolve
-// ==========================================
+router.patch("/:id/resolve", requireAuth, async (req, res, next) => {
+  try {
+    const investigationId = getParam(req.params.id);
+    const userId = req.user!.id;
 
-router.patch(
-  "/:id/resolve",
-  requireAuth,
-  async (req, res, next) => {
+    const { data: investigation, error } = await req.supabase!
+      .from("investigations")
+      .select("*")
+      .eq("id", investigationId)
+      .eq("user_id", userId)
+      .maybeSingle();
 
-    try {
-
-      const investigationId = getParam(req.params.id);
-
-      const investigation =
-        await prisma.investigation.findFirst({
-          where: {
-            id: investigationId,
-            userId: req.user!.id,
-          },
-        });
-
-      if (!investigation) {
-        return res.status(404).json({
-          success: false,
-          message: "Investigation not found.",
-        });
-      }
-
-      if (investigation.status === "Resolved") {
-        return res.status(400).json({
-          success: false,
-          message: "Investigation is already resolved.",
-        });
-      }
-
-      const progress = await getVerificationProgress(
-        investigationId
-      );
-
-      if (!progress.allCompleted) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Complete all verification checks before resolving the investigation.",
-          progress,
-        });
-      }
-
-      const updatedInvestigation =
-        await prisma.investigation.update({
-          where: {
-            id: investigationId,
-          },
-
-          data: {
-            status: "Resolved",
-            resolvedAt: new Date(),
-          },
-        });
-
-      return res.status(200).json({
-        success: true,
-        message: "Investigation resolved successfully.",
-        investigation: updatedInvestigation,
+    if (error || !investigation) {
+      return res.status(404).json({
+        success: false,
+        message: "Investigation not found.",
       });
-
-    } catch (error) {
-      next(error);
     }
-  }
-);
 
-// ==========================================
-// REOPEN INVESTIGATION
+    if (investigation.status === "resolved") {
+      return res.status(400).json({
+        success: false,
+        message: "Investigation is already resolved.",
+      });
+    }
+
+    const progress = await getVerificationProgress(
+      req.supabase!,
+      investigationId
+    );
+
+    if (progress.total > 0 && !progress.allCompleted) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Complete all verification steps before resolving the investigation.",
+        progress,
+      });
+    }
+
+    const { data: updated, error: updateErr } = await req.supabase!
+      .from("investigations")
+      .update({
+        status: "resolved",
+        resolved_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", investigationId)
+      .eq("user_id", userId)
+      .select("*")
+      .single();
+
+    if (updateErr || !updated) {
+      return res.status(400).json({
+        success: false,
+        message: updateErr?.message || "Failed to resolve investigation.",
+      });
+    }
+
+    await logActivity(req.supabase!, userId, "investigation.resolved", investigationId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Investigation resolved successfully.",
+      investigation: updated,
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 // PATCH /api/investigations/:id/reopen
-// ==========================================
+router.patch("/:id/reopen", requireAuth, async (req, res, next) => {
+  try {
+    const investigationId = getParam(req.params.id);
+    const userId = req.user!.id;
 
-router.patch(
-  "/:id/reopen",
-  requireAuth,
-  async (req, res, next) => {
+    const { data: investigation, error } = await req.supabase!
+      .from("investigations")
+      .select("*")
+      .eq("id", investigationId)
+      .eq("user_id", userId)
+      .maybeSingle();
 
-    try {
-
-      const investigationId = getParam(req.params.id);
-
-      const investigation =
-        await prisma.investigation.findFirst({
-          where: {
-            id: investigationId,
-            userId: req.user!.id,
-          },
-        });
-
-      if (!investigation) {
-        return res.status(404).json({
-          success: false,
-          message: "Investigation not found.",
-        });
-      }
-
-      if (investigation.status !== "Resolved") {
-        return res.status(400).json({
-          success: false,
-          message: "Only resolved investigations can be reopened.",
-        });
-      }
-
-      const updatedInvestigation =
-        await prisma.investigation.update({
-          where: {
-            id: investigationId,
-          },
-
-          data: {
-            status: "Active",
-            resolvedAt: null,
-          },
-        });
-
-      return res.status(200).json({
-        success: true,
-        message: "Investigation reopened successfully.",
-        investigation: updatedInvestigation,
+    if (error || !investigation) {
+      return res.status(404).json({
+        success: false,
+        message: "Investigation not found.",
       });
-
-    } catch (error) {
-      next(error);
     }
+
+    if (investigation.status === "active") {
+      return res.status(400).json({
+        success: false,
+        message: "Investigation is already active.",
+      });
+    }
+
+    const { data: updated, error: updateErr } = await req.supabase!
+      .from("investigations")
+      .update({
+        status: "active",
+        resolved_at: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", investigationId)
+      .eq("user_id", userId)
+      .select("*")
+      .single();
+
+    if (updateErr || !updated) {
+      return res.status(400).json({
+        success: false,
+        message: updateErr?.message || "Failed to reopen investigation.",
+      });
+    }
+
+    await logActivity(req.supabase!, userId, "investigation.reopened", investigationId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Investigation reopened successfully.",
+      investigation: updated,
+    });
+  } catch (error) {
+    return next(error);
   }
-);
+});
+
+// PATCH /api/investigations/:id/archive
+router.patch("/:id/archive", requireAuth, async (req, res, next) => {
+  try {
+    const investigationId = getParam(req.params.id);
+    const userId = req.user!.id;
+
+    const { data: updated, error } = await req.supabase!
+      .from("investigations")
+      .update({
+        status: "archived",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", investigationId)
+      .eq("user_id", userId)
+      .select("*")
+      .maybeSingle();
+
+    if (error || !updated) {
+      return res.status(404).json({
+        success: false,
+        message: error?.message || "Investigation not found.",
+      });
+    }
+
+    await logActivity(req.supabase!, userId, "investigation.archived", investigationId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Investigation archived successfully.",
+      investigation: updated,
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 export default router;

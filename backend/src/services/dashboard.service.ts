@@ -1,82 +1,47 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { prisma } from "../lib/prisma.js";
+export async function getDashboardStats(
+  supabase: SupabaseClient,
+  userId: string
+) {
+  const { data: investigations, error } = await supabase
+    .from("investigations")
+    .select(
+      "id, code, title, category, severity, language, status, created_at, updated_at, resolved_at, root_cause"
+    )
+    .eq("user_id", userId)
+    .order("updated_at", { ascending: false });
 
-export async function getDashboardStats(userId: string) {
-  // 1. Get the total number of investigations.
-  const totalInvestigations = await prisma.investigation.count({
-    where: { userId }
-  });
+  if (error) {
+    throw new Error(`Failed to load dashboard stats: ${error.message}`);
+  }
 
-  // 2. Count active investigations.
-  const activeInvestigations = await prisma.investigation.count({
-    where: {
-      userId,
-      status: "Active"
-    }
-  });
+  const rows = investigations ?? [];
+  const totalInvestigations = rows.length;
+  const activeInvestigations = rows.filter(
+    (item) => item.status === "active"
+  ).length;
+  const resolvedInvestigations = rows.filter(
+    (item) => item.status === "resolved"
+  ).length;
+  const archivedInvestigations = rows.filter(
+    (item) => item.status === "archived"
+  ).length;
 
-  // 3. Count resolved investigations.
-  const resolvedInvestigations = await prisma.investigation.count({
-    where: {
-      userId,
-      status: "Resolved"
-    }
-  });
-
-  // 4. Group investigations by severity.
-  const severityGroups = await prisma.investigation.groupBy({
-    by: ["severity"],
-    where: { userId },
-    _count: {
-      _all: true
-    }
-  });
-
-  // Always return all four severity levels,
-  // even when a level has zero investigations.
   const severityBreakdown = {
     Critical: 0,
     High: 0,
     Medium: 0,
-    Low: 0
+    Low: 0,
   };
 
-  for (const group of severityGroups) {
-    const severity = group.severity as keyof typeof severityBreakdown;
-
-    if (severity in severityBreakdown) {
-      severityBreakdown[severity] = group._count._all;
+  for (const row of rows) {
+    const sev = row.severity as keyof typeof severityBreakdown;
+    if (sev in severityBreakdown) {
+      severityBreakdown[sev] += 1;
     }
   }
 
-  // 5. Get the five most recently updated investigations.
-  const recentInvestigations = await prisma.investigation.findMany({
-    where: { userId },
-    orderBy: {
-      updatedAt: "desc"
-    },
-    take: 5,
-    select: {
-      id: true,
-      code: true,
-      title: true,
-      category: true,
-      severity: true,
-      language: true,
-      status: true,
-      createdAt: true,
-      updatedAt: true,
-      resolvedAt: true,
-      rootCause: true,
-      _count: {
-        select: {
-          evidence: true
-        }
-      }
-    }
-  });
-
-  // 6. Calculate the resolution rate.
   const resolutionRate =
     totalInvestigations === 0
       ? 0
@@ -84,54 +49,46 @@ export async function getDashboardStats(userId: string) {
           ((resolvedInvestigations / totalInvestigations) * 100).toFixed(2)
         );
 
-  // 7. Calculate average resolution time.
-  const resolvedRecords = await prisma.investigation.findMany({
-    where: {
-      userId,
-      status: "Resolved",
-      resolvedAt: {
-        not: null
-      }
-    },
-    select: {
-      createdAt: true,
-      resolvedAt: true
-    }
-  });
+  const resolvedWithTime = rows.filter(
+    (item) => item.status === "resolved" && item.resolved_at
+  );
 
   let averageResolutionTimeHours = 0;
-
-  if (resolvedRecords.length > 0) {
-    const totalResolutionTime = resolvedRecords.reduce((total, record) => {
-      const duration =
-        record.resolvedAt!.getTime() - record.createdAt.getTime();
-
-      return total + duration;
+  if (resolvedWithTime.length > 0) {
+    const totalMs = resolvedWithTime.reduce((sum, item) => {
+      const start = new Date(item.created_at).getTime();
+      const end = new Date(item.resolved_at as string).getTime();
+      return sum + Math.max(0, end - start);
     }, 0);
-
-    const averageMilliseconds =
-      totalResolutionTime / resolvedRecords.length;
-
     averageResolutionTimeHours = Number(
-      (averageMilliseconds / (1000 * 60 * 60)).toFixed(2)
+      (totalMs / resolvedWithTime.length / (1000 * 60 * 60)).toFixed(2)
     );
   }
+
+  const { data: activityLogs } = await supabase
+    .from("activity_logs")
+    .select("id, investigation_id, action, details, created_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(10);
 
   return {
     overview: {
       totalInvestigations,
       activeInvestigations,
       resolvedInvestigations,
-      resolutionRate
+      archivedInvestigations,
+      resolutionRate,
     },
     severityBreakdown,
-    recentInvestigations,
+    recentInvestigations: rows.slice(0, 5),
+    recentActivity: activityLogs ?? [],
     resolutionStats: {
       averageResolutionTimeHours,
       averageResolutionTimeDays: Number(
         (averageResolutionTimeHours / 24).toFixed(2)
       ),
-      resolvedCount: resolvedRecords.length
-    }
+      resolvedCount: resolvedWithTime.length,
+    },
   };
 }
