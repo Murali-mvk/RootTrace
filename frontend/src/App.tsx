@@ -11,7 +11,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { ActionModal, BentoActionGrid, type BentoActionId } from './BentoActionGrid'
 import type { ActivityPoint } from './Charts'
 import type { ExplorerEntity, ExplorerRelationship, PossibleCauseItem } from './RootCauseExplorer'
-import { supabase } from './lib/supabase'
+import { supabase, supabaseConfigError } from './lib/supabase'
 import { apiDelete, apiGet, apiPatch, apiPost, ApiError } from './lib/api'
 import './App.css'
 
@@ -325,7 +325,15 @@ function App() {
   useEffect(() => {
     let mounted = true
 
-    const syncSession = async (session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session']) => {
+    if (!supabase) {
+      setIsAuthenticated(false)
+      setAuthReady(true)
+      return
+    }
+
+    const client = supabase
+
+    const syncSession = async (session: Awaited<ReturnType<typeof client.auth.getSession>>['data']['session']) => {
       if (!mounted) return
       if (session?.user) {
         setIsAuthenticated(true)
@@ -352,9 +360,11 @@ function App() {
       if (mounted) setAuthReady(true)
     }
 
-    void supabase.auth.getSession().then(({ data }) => syncSession(data.session))
+    void client.auth.getSession().then(({ data }) => syncSession(data.session)).catch(() => {
+      if (mounted) setAuthReady(true)
+    })
 
-    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+    const { data: listener } = client.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true)
       }
@@ -651,7 +661,7 @@ function App() {
 
   const signOut = async () => {
     try {
-      await supabase.auth.signOut()
+      if (supabase) await supabase.auth.signOut()
       await apiPost('/api/auth/logout').catch(() => undefined)
     } finally {
       setIsAuthenticated(false)
@@ -883,7 +893,7 @@ function App() {
               profile={profile}
               onUpdateProfile={async (newName) => {
                 await apiPatch('/api/auth/profile', { full_name: newName })
-                await supabase.auth.updateUser({ data: { full_name: newName } })
+                if (supabase) await supabase.auth.updateUser({ data: { full_name: newName } })
                 setProfile((p) => ({ ...p, name: newName }))
                 setToast('Profile updated.')
               }}
@@ -925,6 +935,7 @@ function LoginPage({ theme, onTheme, recoveryMode, onRecoveryDone }: {
 
   const submitSignIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!supabase) { setNotice(supabaseConfigError || 'Supabase is not configured.'); return }
     setSubmitting(true)
     setNotice('')
     const data = new FormData(event.currentTarget)
@@ -937,6 +948,7 @@ function LoginPage({ theme, onTheme, recoveryMode, onRecoveryDone }: {
 
   const submitCreateAccount = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!supabase) { setNotice(supabaseConfigError || 'Supabase is not configured.'); return }
     const data = new FormData(event.currentTarget)
     const name = String(data.get('name') ?? '').trim()
     const email = String(data.get('email') ?? '').trim()
@@ -968,6 +980,7 @@ function LoginPage({ theme, onTheme, recoveryMode, onRecoveryDone }: {
 
   const submitForgotPassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    if (!supabase) { setNotice(supabaseConfigError || 'Supabase is not configured.'); return }
     setSubmitting(true)
     setNotice('')
     const data = new FormData(event.currentTarget)
@@ -1114,7 +1127,7 @@ function LoginPage({ theme, onTheme, recoveryMode, onRecoveryDone }: {
             <div className="login-divider"><span>ALREADY HAVE AN ACCOUNT?</span></div>
             <button type="button" className="login-create-account" onClick={() => { setNotice(''); setAuthView('sign-in') }}>Back to sign in <ArrowRight size={15} /></button>
           </>}
-          {notice && <p className="login-notice" role="status">{notice}</p>}
+          {(notice || supabaseConfigError) && <p className="login-notice" role="status">{notice || supabaseConfigError}</p>}
         </div>
         <p className="login-security"><ShieldAlert size={14} /> Protected by Supabase Authentication & Row Level Security</p>
       </section>

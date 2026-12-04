@@ -1,7 +1,8 @@
 import { supabase } from "./supabase";
 
+const configuredApiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
 const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:5000"
+  configuredApiUrl || (import.meta.env.DEV ? "http://localhost:5000" : "")
 ).replace(/\/$/, "");
 
 export class ApiError extends Error {
@@ -20,9 +21,17 @@ export async function apiRequest<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
+  if (!API_BASE_URL) {
+    throw new ApiError(
+      "VITE_API_URL is not configured. Set VITE_API_URL to your deployed backend URL.",
+      500,
+      null
+    );
+  }
+
   const headers = new Headers(options.headers);
 
-  if (!headers.has("Authorization")) {
+  if (!headers.has("Authorization") && supabase) {
     const {
       data: { session },
     } = await supabase.auth.getSession();
