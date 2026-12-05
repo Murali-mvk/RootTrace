@@ -75,6 +75,19 @@ describe("RootTrace End-to-End Integration Suite", () => {
     expect(String(res.body.openrouterModel)).toMatch(/:free$/);
   });
 
+  it("1b. CORS preflight allows https://roottrace-frontend.vercel.app", async () => {
+    const res = await request(app)
+      .options("/api/investigations")
+      .set("Origin", "https://roottrace-frontend.vercel.app")
+      .set("Access-Control-Request-Method", "POST")
+      .set("Access-Control-Request-Headers", "authorization,content-type");
+    expect(res.status).toBe(204);
+    expect(res.headers["access-control-allow-origin"]).toBe(
+      "https://roottrace-frontend.vercel.app"
+    );
+    expect(res.headers["access-control-allow-credentials"]).toBe("true");
+  });
+
   it("2. Rejects unauthenticated requests to protected endpoints", async () => {
     const res = await request(app).get("/api/investigations");
     expect(res.status).toBe(401);
